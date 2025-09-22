@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>InsightPulse — Single-file Web Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1320; --muted:#94a3b8; --accent:#7c3aed; --glass: rgba(255,255,255,0.04);
+      --success:#16a34a; --danger:#ef4444; --glass-2: rgba(255,255,255,0.02);
+      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#071024 0%, #081226 100%);color:#e6eef8}
+    .app{display:grid;grid-template-columns:260px 1fr;gap:20px;min-height:100vh;padding:22px}
+
+    /* Sidebar */
+    .sidebar{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:18px;border-radius:14px;border:1px solid var(--glass-2);height:calc(100vh - 44px);position:sticky;top:22px;overflow:auto}
+    .brand{display:flex;gap:12px;align-items:center;margin-bottom:22px}
+    .logo{width:44px;height:44px;background:linear-gradient(135deg,var(--accent),#4f46e5);border-radius:10px;display:grid;place-items:center;font-weight:800}
+    .brand h1{font-size:16px;margin:0}
+    .nav{display:flex;flex-direction:column;gap:8px}
+    .nav button{background:transparent;border:0;color:var(--muted);text-align:left;padding:10px;border-radius:8px;cursor:pointer}
+    .nav button.active, .nav button:hover{background:rgba(255,255,255,0.02);color:#fff}
+
+    /* Main content */
+    .main{padding:6px}
+    .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+    .search{display:flex;align-items:center;gap:8px;background:var(--glass);padding:8px;border-radius:10px;border:1px solid var(--glass-2)}
+    .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:14px;border-radius:12px;border:1px solid var(--glass-2)}
+    .kpi-value{font-size:20px;font-weight:700}
+    .kpi-label{color:var(--muted);font-size:13px}
+
+    .grid{display:grid;grid-template-columns:2fr 1fr;gap:14px}
+    .charts{display:grid;grid-template-rows:1fr 220px;gap:14px}
+    canvas{background:transparent}
+
+    .table-wrap{margin-top:14px;background:var(--card);padding:12px;border-radius:12px;border:1px solid var(--glass-2);}
+    table{width:100%;border-collapse:collapse;color:#cfe7ff}
+    th,td{padding:8px;text-align:left;border-bottom:1px dashed rgba(255,255,255,0.03);font-size:13px}
+    th{color:var(--muted);font-weight:600}
+
+    /* Controls */
+    .controls{display:flex;gap:10px;align-items:center}
+    .btn{padding:8px 12px;border-radius:10px;border:0;background:var(--accent);color:white;cursor:pointer}
+    .chip{background:rgba(255,255,255,0.03);padding:6px 10px;border-radius:999px;font-size:13px;color:var(--muted)}
+
+    /* Responsive */
+    @media (max-width:950px){.app{grid-template-columns:1fr;}.sidebar{position:relative;height:auto}.kpis{grid-template-columns:repeat(2,1fr);}.grid{grid-template-columns:1fr}.topbar{flex-direction:column;align-items:stretch}}
+    @media (max-width:480px){.kpis{grid-template-columns:repeat(1,1fr)}}
+
+    /* small helper */
+    .muted{color:var(--muted);font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">IP</div>
+        <div>
+          <h1>InsightPulse</h1>
+          <div class="muted">Single-file interactive dashboard</div>
+        </div>
+      </div>
+      <div class="nav">
+        <button class="active">Overview</button>
+        <button>Sales</button>
+        <button>Marketing</button>
+        <button>Customers</button>
+        <button>Settings</button>
+      </div>
+      <hr style="margin:14px 0;border-color:rgba(255,255,255,0.02)">
+      <div class="muted">Filters</div>
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px">
+        <input id="dateFrom" type="date" />
+        <input id="dateTo" type="date" />
+        <select id="regionFilter">
+          <option value="all">All Regions</option>
+          <option value="north">North</option>
+          <option value="south">South</option>
+          <option value="east">East</option>
+          <option value="west">West</option>
+        </select>
+        <button class="btn" id="applyFilters">Apply</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div style="display:flex;gap:12px;align-items:center">
+          <div class="search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="11" cy="11" r="6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <input id="quickSearch" placeholder="Search..." style="background:transparent;border:0;outline:none;color:inherit;min-width:160px" />
+          </div>
+          <div class="controls">
+            <div class="chip" id="timeframeLabel">Last 30 days</div>
+            <button class="btn" id="downloadBtn">Download HTML</button>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="muted">Welcome, Analyst</div>
+          <div style="width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,#06b6d4,#3b82f6);display:grid;place-items:center;font-weight:700">SR</div>
+        </div>
+      </div>
+
+      <section class="kpis">
+        <div class="card">
+          <div class="kpi-value" id="kpi-revenue">₹ 42.3k</div>
+          <div class="kpi-label">Revenue</div>
+        </div>
+        <div class="card">
+          <div class="kpi-value" id="kpi-orders">1,204</div>
+          <div class="kpi-label">Orders</div>
+        </div>
+        <div class="card">
+          <div class="kpi-value" id="kpi-conv">3.8%</div>
+          <div class="kpi-label">Conversion</div>
+        </div>
+        <div class="card">
+          <div class="kpi-value" id="kpi-avg">₹ 35</div>
+          <div class="kpi-label">Avg Order Value</div>
+        </div>
+      </section>
+
+      <div class="grid">
+        <div class="charts">
+          <div class="card" style="height:100%">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <div>
+                <strong>Revenue Trend</strong>
+                <div class="muted" style="font-size:12px">Daily revenue for selected timeframe</div>
+              </div>
+              <div class="muted">Data type: Mock</div>
+            </div>
+            <canvas id="revenueChart" height="160"></canvas>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <div class="card">
+              <strong>Top Products</strong>
+              <div class="muted" style="font-size:12px;margin-bottom:8px">Quantity sold</div>
+              <canvas id="barChart" height="160"></canvas>
+            </div>
+
+            <div class="card">
+              <strong>Conversion Funnel</strong>
+              <div class="muted" style="font-size:12px;margin-bottom:8px">Stage by percentage</div>
+              <canvas id="doughnutChart" height="160"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <aside>
+          <div class="card">
+            <strong>Real-time Summary</strong>
+            <div class="muted" style="margin-top:6px">Quick snapshot</div>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+              <div style="display:flex;justify-content:space-between"><div class="muted">Active Users</div><div id="activeUsers">128</div></div>
+              <div style="display:flex;justify-content:space-between"><div class="muted">New Signups</div><div id="newSignups">24</div></div>
+              <div style="display:flex;justify-content:space-between"><div class="muted">Errors</div><div id="errors">2</div></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:14px">
+            <strong>Recent Orders</strong>
+            <div class="muted" style="font-size:12px;margin-bottom:8px">Last 6 orders</div>
+            <div class="table-wrap" style="max-height:220px;overflow:auto">
+              <table id="ordersTable">
+                <thead><tr><th>Order</th><th>Region</th><th>Value</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="table-wrap" style="margin-top:18px">
+        <strong>Transactions</strong>
+        <div class="muted" style="font-size:13px;margin-bottom:10px">Sortable table with mock data (click headers)</div>
+        <table id="transTable">
+          <thead><tr><th data-key="date">Date</th><th data-key="order">Order ID</th><th data-key="region">Region</th><th data-key="amount">Amount</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+    </main>
+  </div>
+
+  <script>
+    /* ---------- Mock data generator ---------- */
+    function randomInt(min, max){ return Math.floor(Math.random()*(max-min+1))+min }
+
+    function generateMockSeries(days=30){
+      const data=[]; const labels=[]; const now = new Date();
+      for(let i=days-1;i>=0;i--){
+        const d=new Date(now); d.setDate(now.getDate()-i);
+        labels.push(d.toISOString().slice(0,10));
+        data.push(Math.round(200 + Math.random()*800 + Math.sin(i/4)*80));
+      }
+      return {labels,data};
+    }
+
+    const revenueSeries = generateMockSeries(30);
+    const products = [
+      {name:'Classic Tee', qty: randomInt(80,200)},
+      {name:'Sport Cap', qty: randomInt(30,120)},
+      {name:'Eco Tote', qty: randomInt(45,140)},
+      {name:'Sneaker-X', qty: randomInt(60,180)},
+      {name:'Beanie', qty: randomInt(10,80)}
+    ];
+
+    const funnel = {labels:['Visits','Signups','Cart','Checkout'], values:[10000,1200,520,220]};
+
+    /* ---------- Charts ---------- */
+    const ctxR = document.getElementById('revenueChart').getContext('2d');
+    const revenueChart = new Chart(ctxR, {
+      type:'line',
+      data:{labels:revenueSeries.labels, datasets:[{label:'Revenue',data:revenueSeries.data,fill:true,tension:0.3,pointRadius:2,backgroundColor:getGradient(ctxR),borderColor:'#7c3aed'}]},
+      options:{responsive:true,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{maxRotation:0}},y:{grid:{color:'rgba(255,255,255,0.02)'}}}
+    });
+
+    function getGradient(ctx){
+      const gradient = ctx.createLinearGradient(0,0,0,200);
+      gradient.addColorStop(0,'rgba(124,58,237,0.28)');
+      gradient.addColorStop(1,'rgba(124,58,237,0.04)');
+      return gradient;
+    }
+
+    const ctxB = document.getElementById('barChart').getContext('2d');
+    const barChart = new Chart(ctxB, {
+      type:'bar',
+      data:{labels:products.map(p=>p.name), datasets:[{label:'Sold',data:products.map(p=>p.qty),borderRadius:6}]},
+      options:{plugins:{legend:{display:false}},scales:{y:{grid:{color:'rgba(255,255,255,0.02)'}}}
+    });
+
+    const ctxD = document.getElementById('doughnutChart').getContext('2d');
+    const doughnutChart = new Chart(ctxD, {
+      type:'doughnut',
+      data:{labels:funnel.labels,datasets:[{data:funnel.values,hoverOffset:6}]},
+      options:{plugins:{legend:{position:'bottom',labels:{color:'#cfe7ff'}}}}
+    });
+
+    /* ---------- Fill Orders & Transactions table ---------- */
+    const orders = [];
+    for(let i=0;i<12;i++){
+      const regions=['north','south','east','west'];
+      const order={id:'ORD'+(1000+i), region:regions[randomInt(0,3)], amount: randomInt(200,1200), date: new Date(Date.now()-randomInt(0,14)*86400000).toISOString().slice(0,10)};
+      orders.push(order);
+    }
+
+    function renderOrders(){
+      const tbody = document.querySelector('#ordersTable tbody'); tbody.innerHTML='';
+      orders.slice(0,6).forEach(o=>{const tr=document.createElement('tr');tr.innerHTML=`<td>${o.id}</td><td>${o.region}</td><td>₹ ${o.amount}</td>`;tbody.appendChild(tr)});
+    }
+
+    function renderTransactions(){
+      const tbody=document.querySelector('#transTable tbody');tbody.innerHTML='';
+      orders.forEach(o=>{const tr=document.createElement('tr');tr.innerHTML=`<td>${o.date}</td><td>${o.id}</td><td>${o.region}</td><td>₹ ${o.amount}</td>`;tbody.appendChild(tr)});
+    }
+
+    renderOrders(); renderTransactions();
+
+    /* ---------- Table sorting (simple) ---------- */
+    document.querySelectorAll('#transTable th').forEach(th=>{
+      th.style.cursor='pointer';
+      th.addEventListener('click',()=>{
+        const key = th.dataset.key;
+        orders.sort((a,b)=>{ if(key==='amount') return a.amount-b.amount; if(key==='date') return new Date(b.date)-new Date(a.date); return (''+a[key]).localeCompare(''+b[key]); });
+        renderTransactions();
+      })
+    });
+
+    /* ---------- Filters & Search ---------- */
+    document.getElementById('applyFilters').addEventListener('click',()=>{
+      const from = document.getElementById('dateFrom').value;
+      const to = document.getElementById('dateTo').value;
+      const region = document.getElementById('regionFilter').value;
+      // Basic filter demonstration (in real app you'd fetch filtered data)
+      let filtered = orders.slice();
+      if(from) filtered = filtered.filter(o=>o.date>=from);
+      if(to) filtered = filtered.filter(o=>o.date<=to);
+      if(region!=='all') filtered = filtered.filter(o=>o.region===region);
+      // update small widgets
+      document.getElementById('kpi-orders').innerText = filtered.length;
+      const total = filtered.reduce((s,o)=>s+o.amount,0);
+      document.getElementById('kpi-revenue').innerText = '₹ '+total;
+      // re-render
+      const tbody = document.querySelector('#ordersTable tbody'); tbody.innerHTML='';
+      filtered.slice(0,6).forEach(o=>{const tr=document.createElement('tr');tr.innerHTML=`<td>${o.id}</td><td>${o.region}</td><td>₹ ${o.amount}</td>`;tbody.appendChild(tr)});
+    });
+
+    document.getElementById('quickSearch').addEventListener('input', (e)=>{
+      const q = e.target.value.toLowerCase();
+      const tbody = document.querySelector('#ordersTable tbody'); tbody.innerHTML='';
+      orders.filter(o=> o.id.toLowerCase().includes(q) || o.region.toLowerCase().includes(q)).slice(0,6).forEach(o=>{const tr=document.createElement('tr');tr.innerHTML=`<td>${o.id}</td><td>${o.region}</td><td>₹ ${o.amount}</td>`;tbody.appendChild(tr)});
+    });
+
+    /* ---------- Download current HTML (user can save the single-file dashboard) ---------- */
+    document.getElementById('downloadBtn').addEventListener('click',()=>{
+      const html = '<!doctype html>'+document.documentElement.outerHTML;
+      const blob = new Blob([html],{type:'text/html'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'insightpulse-dashboard.html'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    /* ---------- Small real-time counters animation ---------- */
+    let active=128, signups=24, errs=2;
+    setInterval(()=>{ active += randomInt(-3,6); signups += randomInt(0,2); errs = Math.max(0, errs + randomInt(-1,1)); document.getElementById('activeUsers').innerText = active; document.getElementById('newSignups').innerText = signups; document.getElementById('errors').innerText = errs; }, 3500);
+
+    /* ---------- Accessibility / keyboard: focus for quick search ---------- */
+    window.addEventListener('keydown', e=>{ if(e.key==='/'){ e.preventDefault(); document.getElementById('quickSearch').focus(); } });
+
+  </script>
+</body>
+</html>
